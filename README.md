@@ -126,7 +126,7 @@ O container não inclui dados locais nem segredos na imagem. Antes de executar, 
 
 O Python local procura `credenciais.json` na raiz do projeto. No Docker Compose, ele é montado em `/app/credenciais.json`. Se a chave estiver em outro local, configure `GOOGLE_APPLICATION_CREDENTIALS` com o caminho absoluto do arquivo.
 
-Crie as pastas `data`, `logs` e `Evidencias_NVR_escolas` se ainda não existirem. O Compose monta as credenciais como somente leitura e persiste o estado, os logs e as evidências no computador host.
+Crie as pastas `data`, `logs`, `relatorios_firmware` e `Evidencias_NVR_escolas` se ainda não existirem. O Compose monta as credenciais como somente leitura e persiste o estado, os logs, os relatórios de firmware e as evidências no computador host.
 
 ### Construir e executar
 

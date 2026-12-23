@@ -13,6 +13,7 @@ services:
       - ./data:/app/data
       - ./credenciais.json:/app/credenciais.json:ro
       - ./logs:/app/logs
+      - ./relatorios_firmware:/app/relatorios_firmware
       - ./Evidencias_NVR_escolas:/data/evidencias
     init: true
     shm_size: 1gb
