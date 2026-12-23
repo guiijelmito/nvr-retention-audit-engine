@@ -61,7 +61,7 @@ class DevtoolsTests(unittest.TestCase):
 
         self.assertEqual(codigo, 0)
         captura.assert_called_once_with(
-            "192.0.2.30", "Escola X", "2026", 10,
+            "192.0.2.30", "Escola X", 2026, 10,
             headless=False, slow_mo_ms=0, aguardar_em_erro=True,
         )
         criar_ticket.assert_called_once_with(

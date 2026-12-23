@@ -39,7 +39,7 @@ CANAL_AUDITADO = 1
 class Integracoes:
     """Efeitos externos da auditoria; os padrões são os de produção."""
 
-    capturar_print: Callable[[str, str, str, int], str | None] = capturar_print_nvr
+    capturar_print: Callable[[str, str, int, int], str | None] = capturar_print_nvr
     criar_ticket: Callable[[str, str], ResultadoTicket] = criar_ticket_7lan
     enviar_planilha: Callable[[list[dict]], None] = enviar_para_google_sheets
 
@@ -337,19 +337,18 @@ def _gerar_evidencia_e_aprovar(
     falha_print, falha_os ou falha_estado.
     """
     dt_fim = datetime.strptime(data_fim_hd, "%d/%m/%Y")
-    ano_str = dt_fim.strftime("%Y")
-    mes_num = dt_fim.month
+    ano, mes_num = dt_fim.year, dt_fim.month
     logger.info(
         "[EVIDÊNCIA] Gerando print do calendário para %s (Mês %s/%s)...",
         nome_escola,
         mes_num,
-        ano_str,
+        ano,
     )
-    caminho_evidencia = integracoes.capturar_print(nvr_ip, nome_escola, ano_str, mes_num)
+    caminho_evidencia = integracoes.capturar_print(nvr_ip, nome_escola, ano, mes_num)
     if not caminho_evidencia or not os.path.isfile(caminho_evidencia):
         # Tela que demorou a carregar costuma passar na segunda; o print não cria nada fora.
         logger.warning("[EVIDÊNCIA] %s: print não capturado; nova tentativa.", nome_escola)
-        caminho_evidencia = integracoes.capturar_print(nvr_ip, nome_escola, ano_str, mes_num)
+        caminho_evidencia = integracoes.capturar_print(nvr_ip, nome_escola, ano, mes_num)
     if not caminho_evidencia or not os.path.isfile(caminho_evidencia):
         logger.warning(
             "[ESTADO] %s não aprovada: evidência não foi capturada.",

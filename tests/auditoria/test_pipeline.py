@@ -114,7 +114,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(
             consultas[0][:2], ("http://192.0.2.20/cgi-bin/mediaFileFind.cgi", 1)
         )
-        capturar.assert_called_once_with("192.0.2.20", "Escola A", "2026", 10)
+        capturar.assert_called_once_with("192.0.2.20", "Escola A", 2026, 10)
         criar_ticket.assert_called_once_with("Escola A", str(self.evidencia))
         self.assertEqual(estado["Escola A"]["status"], "aprovada")
 
