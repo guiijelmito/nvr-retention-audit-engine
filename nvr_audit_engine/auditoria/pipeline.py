@@ -167,7 +167,7 @@ def _gravar_resumo(
     resultados: dict[str, ResultadoEscola],
     offline: dict[str, int],
 ) -> None:
-    # Um resumo.json anterior pela metade ou CSV de firmware sem coluna ip não derruba a execução.
+    # O resumo é o último passo: falhar aqui não derruba a execução.
     try:
         firmwares = resumo_execucao.firmware_por_ip(config.BASE_DIR / "relatorios_firmware")
         linhas = []

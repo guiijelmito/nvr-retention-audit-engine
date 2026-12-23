@@ -104,6 +104,27 @@ class ResumoTests(unittest.TestCase):
 
         self.assertEqual(resumo.resumo_anterior(self.raiz, atual)["marca"], "b")
 
+    def test_resumo_anterior_ilegivel_cai_para_o_ultimo_valido(self):
+        for nome, conteudo in [("2026-10-19_112900", '{"escolas": [], "marca": "valido"}'),
+                               ("2026-10-30_092200", '{"escolas": ['),
+                               ("2026-11-01_092200", "[]")]:
+            (self.raiz / nome).mkdir()
+            (self.raiz / nome / "resumo.json").write_text(conteudo, encoding="utf-8")
+
+        with self.assertLogs("VerthAudit", "WARNING") as logs:
+            anterior = resumo.resumo_anterior(self.raiz, self.raiz / "2026-11-06_090000")
+
+        self.assertEqual(anterior["marca"], "valido")
+        self.assertEqual(len(logs.output), 2)
+
+    def test_relatorio_de_firmware_sem_coluna_ip_e_ignorado(self):
+        (self.raiz / "firmware_nvrs_2026-11-06_1000.csv").write_text(
+            "escola;versao_firmware\nCAIC;4.001\n", encoding="utf-8-sig"
+        )
+
+        with self.assertLogs("VerthAudit", "WARNING"):
+            self.assertEqual(resumo.firmware_por_ip(self.raiz), {})
+
     def test_firmware_vem_do_relatorio_mais_recente(self):
         pasta = self.raiz / "relatorios_firmware"
         pasta.mkdir()

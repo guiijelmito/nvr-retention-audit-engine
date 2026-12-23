@@ -336,17 +336,20 @@ class PipelineTests(unittest.TestCase):
         )
         self.assertEqual([linha["Escola"] for linha in linhas], ["Falhou"])
 
-    def test_resumo_anterior_corrompido_nao_derruba_a_execucao(self):
+    def test_resumo_anterior_corrompido_nao_impede_o_atual(self):
         logs = Path(self.tmp.name) / "logs"
         (logs / "2026-10-24_100000").mkdir(parents=True)
         (logs / "2026-10-24_100000" / "resumo.json").write_text('{"escolas": [', encoding="utf-8")
         pasta = logs / "2026-10-25_100000"
         pasta.mkdir()
 
-        with self.assertLogs(level="ERROR"):
+        with self.assertLogs(level="WARNING"):
             pipeline._gravar_resumo(
                 pasta, RegistroEscolas(self.arquivo_escolas, {}), {}, {}, {}
             )
+
+        for nome in ("resumo.csv", "resumo.json", "resumo.md"):
+            self.assertTrue((pasta / nome).exists(), nome)
 
     def test_grava_resumo_na_pasta_da_execucao(self):
         pasta = Path(self.tmp.name) / "logs" / "2026-10-25_100000"
