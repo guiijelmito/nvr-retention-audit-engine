@@ -39,6 +39,7 @@ class ResultadoTicket:
     criada: bool = False
     anexada: bool = False
     fechada: bool = False
+    cancelada: bool = False  # o operador recusou criar a OS (devtools)
     erro: str | None = None
 
     @property
@@ -239,6 +240,7 @@ def criar_ticket_7lan(
             botao_salvar_ticket = page.locator("button.ant-btn-primary.buttons-open-new-ticket")
             if confirmar is not None and not confirmar(f"Criar/salvar o ticket de {nome_escola}?"):
                 logger.warning("[DEVTOOLS] Criação do ticket cancelada pelo operador.")
+                resultado.cancelada = True
                 return resultado
             resultado.salvar_clicado = True
             botao_salvar_ticket.click()

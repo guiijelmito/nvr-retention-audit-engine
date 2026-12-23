@@ -98,14 +98,20 @@ class ConfirmarGravacaoTests(unittest.TestCase):
 
 
 class FechamentoTests(unittest.TestCase):
-    def criar(self, confirmacao):
+    def criar(self, confirmacao, **opcoes):
         with (
             tempfile.NamedTemporaryFile(suffix=".png") as evidencia,
             patch.object(lan7, "sync_playwright", MagicMock()),
             patch.object(lan7, "_clicar_e_confirmar_gravacao", side_effect=confirmacao),
             patch.object(lan7, "logger"),
         ):
-            return lan7.criar_ticket_7lan("Escola A", evidencia.name)
+            return lan7.criar_ticket_7lan("Escola A", evidencia.name, **opcoes)
+
+    def test_operador_que_recusa_criar_a_os_marca_cancelada(self):
+        resultado = self.criar(None, confirmar=lambda pergunta: False)
+
+        self.assertTrue(resultado.cancelada)
+        self.assertFalse(resultado.salvar_clicado or resultado.criada)
 
     def test_gravacao_confirmada_conclui_a_os(self):
         self.assertTrue(self.criar(None).concluida)

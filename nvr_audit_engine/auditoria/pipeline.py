@@ -363,7 +363,7 @@ def _gerar_evidencia_e_aprovar(
         return "falha_print", "print não capturado", False, None
 
     resultado = integracoes.criar_ticket(nome_escola, caminho_evidencia)
-    if not resultado.concluida and not resultado.salvar_clicado:
+    if not (resultado.concluida or resultado.salvar_clicado or resultado.cancelada):
         # Nada foi gravado no 7LAN antes do clique em salvar: repetir não duplica a OS.
         logger.warning("[TICKET] %s: falha antes de salvar a OS; nova tentativa.", nome_escola)
         resultado = integracoes.criar_ticket(nome_escola, caminho_evidencia)
@@ -371,6 +371,7 @@ def _gerar_evidencia_e_aprovar(
         situacao = (
             "OS criada mas não concluída (verificar e fechar no 7LAN)"
             if resultado.criada or resultado.salvar_clicado
+            else "OS cancelada pelo operador" if resultado.cancelada
             else "OS não foi criada"
         )
         logger.warning(

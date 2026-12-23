@@ -279,6 +279,15 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(criar_ticket.call_count, 2)
         self.assertEqual(estado["Escola A"]["status"], "aprovada")
 
+    def test_os_cancelada_pelo_operador_nao_e_repetida(self):
+        _, _, criar_ticket, _, estado, _ = self.executar(
+            {1: True, 2: False, 3: False, 4: False}, ticket=ResultadoTicket(cancelada=True)
+        )
+
+        criar_ticket.assert_called_once()
+        self.assertEqual(estado["Escola A"]["motivo_falha"], "OS cancelada pelo operador")
+        self.assertNotIn("status", estado["Escola A"])
+
     def test_duas_falhas_antes_de_salvar_nao_aprovam(self):
         falhou = ResultadoTicket(erro="Timeout no login")
         _, _, criar_ticket, _, estado, _ = self.executar(
