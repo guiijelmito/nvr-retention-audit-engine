@@ -471,6 +471,40 @@ class PipelineComCGISimuladaTests(unittest.TestCase):
         # Queda de conexão no meio da contagem: a segunda passada tenta de novo e falha também.
         self.assertEqual(session.close.call_count, 2)
 
+    @patch.object(pipeline.requests, "Session")
+    def test_erro_inesperado_em_um_nvr_nao_impede_as_outras_escolas(self, session_factory):
+        # requests levanta KeyError quando o desafio Digest do NVR vem sem nonce.
+        com_defeito, saudavel = Mock(spec=REQUESTS_SESSION), Mock(spec=REQUESTS_SESSION)
+        com_defeito.get.side_effect = KeyError("nonce")
+        saudavel.get.side_effect = [
+            FakeResponse("result=t\n"), FakeResponse("OK\n"),
+            *(search_responses("found=0\n") * 6),  # 3 dias vazios, cada um confirmado 2 vezes
+        ]
+        session_factory.side_effect = [com_defeito, saudavel]
+        integracoes = Integracoes(
+            capturar_print=Mock(), criar_ticket=Mock(), enviar_planilha=Mock()
+        )
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        registro = RegistroEscolas(Path(tmp.name) / "escolas.json", {})
+
+        with redirect_stdout(StringIO()), self.assertLogs("VerthAudit", "ERROR") as logs:
+            pipeline.auditar_retencao_nvr_com_cloud(
+                registro=registro,
+                escolas={"Escola A": "192.0.2.20", "Escola B": "192.0.2.21"},
+                integracoes=integracoes,
+            )
+
+        linhas = integracoes.enviar_planilha.call_args.args[0]
+        self.assertEqual(
+            [linha["Dias Contínuos Válidos"] for linha in linhas],
+            ["Verificação incompleta (erro inesperado)", "Verificar no local"],
+        )
+        self.assertEqual(registro.dados["Escola A"]["ultimo_resultado"], "incompleta")
+        self.assertEqual(registro.dados["Escola A"]["motivo_falha"], "KeyError")
+        self.assertIn("[ERRO INESPERADO] Escola A: KeyError", logs.output[0])
+        com_defeito.close.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

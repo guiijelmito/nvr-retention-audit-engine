@@ -8,6 +8,7 @@ ao devtools e aos testes trocá-las sem alterar este módulo.
 
 import os
 import time
+import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -200,7 +201,26 @@ def _auditar_cronometrado(
     registro: RegistroEscolas, integracoes: Integracoes, nome_escola: str, nvr_ip: str
 ) -> ResultadoEscola:
     inicio = time.monotonic()
-    resultado = _auditar_escola(registro, integracoes, nome_escola, nvr_ip)
+    try:
+        resultado = _auditar_escola(registro, integracoes, nome_escola, nvr_ip)
+    except Exception as exc:
+        # Um NVR com resposta fora do padrão (ex.: desafio Digest sem nonce) não pode
+        # impedir as outras escolas. Só tipo e local: a mensagem pode trazer a URL com token.
+        origem = traceback.extract_tb(exc.__traceback__)[-1]
+        logger.error(
+            "[ERRO INESPERADO] %s: %s em %s:%s; auditoria marcada como incompleta.",
+            nome_escola,
+            type(exc).__name__,
+            os.path.basename(origem.filename),
+            origem.lineno,
+        )
+        linha = {
+            "Escola": nome_escola,
+            "IP do NVR": nvr_ip,
+            "Dias Contínuos Válidos": "Verificação incompleta (erro inesperado)",
+            "Gravação mais antiga": SEM_DATA,
+        }
+        resultado = ResultadoEscola(linha, "incompleta", type(exc).__name__)
     resultado.duracao_s = round(time.monotonic() - inicio)
     return resultado
 
@@ -218,22 +238,21 @@ def _auditar_escola(
     sessao.auth = HTTPDigestAuth(config.USUARIO, config.SENHA)
     falha = FalhaCGI()
 
-    if not verificar_api(sessao, url_base, nome_escola, falha=falha):
-        logger.warning(
-            "[ALERTA] %s: API do NVR indisponível (%s); resultado marcado como inconclusivo.",
-            nome_escola,
-            falha.motivo,
-        )
-        sessao.close()
-        linha = {
-            "Escola": nome_escola,
-            "IP do NVR": nvr_ip,
-            "Dias Contínuos Válidos": "Verificação incompleta (API indisponível)",
-            "Gravação mais antiga": SEM_DATA,
-        }
-        return _falha_de_comunicacao(linha, falha.motivo)
-
     try:
+        if not verificar_api(sessao, url_base, nome_escola, falha=falha):
+            logger.warning(
+                "[ALERTA] %s: API do NVR indisponível (%s); resultado marcado como inconclusivo.",
+                nome_escola,
+                falha.motivo,
+            )
+            linha = {
+                "Escola": nome_escola,
+                "IP do NVR": nvr_ip,
+                "Dias Contínuos Válidos": "Verificação incompleta (API indisponível)",
+                "Gravação mais antiga": SEM_DATA,
+            }
+            return _falha_de_comunicacao(linha, falha.motivo)
+
         retencao = contar_dias_continuos(
             lambda data_str: consultar_dia(
                 sessao, url_base, CANAL_AUDITADO, data_str, nome_escola, falha=falha
