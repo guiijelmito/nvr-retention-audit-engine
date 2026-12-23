@@ -118,6 +118,17 @@ class PipelineTests(unittest.TestCase):
         criar_ticket.assert_called_once_with("Escola A", str(self.evidencia))
         self.assertEqual(estado["Escola A"]["status"], "aprovada")
 
+    def test_esquema_https_do_env_ou_do_endereco_chega_na_cgi(self):
+        casos = {
+            "192.0.2.20": "https://192.0.2.20",
+            "http://192.0.2.20:8080": "http://192.0.2.20:8080",
+        }
+        for endereco, esperado in casos.items():
+            with self.subTest(endereco), patch.object(config, "NVR_SCHEME", "https"):
+                _, _, _, consultas, _, _ = self.executar({}, unidades={"Escola A": endereco})
+
+                self.assertEqual(consultas[0][0], f"{esperado}/cgi-bin/mediaFileFind.cgi")
+
     def test_tres_vazios_iniciais_resultam_em_verificar_no_local(self):
         linhas, capturar, criar_ticket, consultas, estado, _ = self.executar(
             {1: False, 2: False, 3: False}

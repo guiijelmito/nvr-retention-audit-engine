@@ -30,6 +30,7 @@ from nvr_audit_engine.nvr.busca_gravacoes import (
     consultar_dia,
     verificar_api,
 )
+from nvr_audit_engine.nvr.endereco import montar_url_base
 from nvr_audit_engine.nvr.web.captura import capturar_print_nvr
 
 CANAL_AUDITADO = 1
@@ -239,7 +240,7 @@ def _auditar_escola(
 ) -> ResultadoEscola:
     """Conectividade -> contagem -> evidência/OS de uma escola."""
     logger.info("[UNIDADE] Processando unidade: %s - Endereço IP: (%s)", nome_escola, nvr_ip)
-    url_base = f"http://{nvr_ip}/cgi-bin/mediaFileFind.cgi"
+    url_base = f"{montar_url_base(nvr_ip, config.NVR_SCHEME)}/cgi-bin/mediaFileFind.cgi"
     sessao = requests.Session()
     sessao.auth = HTTPDigestAuth(config.USUARIO, config.SENHA)
     falha = FalhaCGI()

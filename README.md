@@ -192,6 +192,8 @@ python main.py firmware --json firmware.json
 
 The CSV report is written to `relatorios_firmware/` (git-ignored). It falls back to Basic auth on older firmware, queries NVRs in parallel and groups the output by firmware version to target automations. Options: `--esquema https` (or `NVR_SCHEME`), `--porta`, `--inseguro` for self-signed certificates.
 
+`NVR_SCHEME` e endereços `https://host[:porta]` em `data/escolas.json` valem também para a auditoria e o print. Nesses dois não há equivalente a `--inseguro`: o certificado do NVR precisa ser confiável no computador.
+
 ---
 
 ## Project Structure
@@ -210,6 +212,7 @@ The CSV report is written to `relatorios_firmware/` (git-ignored). It falls back
 │   │   └── pipeline.py             # Orquestração: NVR → contagem → print → ticket → estado → planilha
 │   ├── nvr/
 │   │   ├── busca_gravacoes.py      # API CGI mediaFileFind (contrato de compatibilidade)
+│   │   ├── endereco.py             # URL do NVR (http/https, porta)
 │   │   ├── firmware.py             # Inventário via magicBox.cgi
 │   │   └── web/                    # Interface web do NVR via Playwright
 │   │       ├── captura.py          # Fluxo do print do calendário

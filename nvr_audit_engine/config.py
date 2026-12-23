@@ -21,6 +21,9 @@ LOGS_DIR = BASE_DIR / "logs"
 USUARIO = os.getenv("NVR_USUARIO")
 SENHA = os.getenv("NVR_SENHA")
 
+# http ou https; vale para a auditoria, o print e o firmware.
+NVR_SCHEME = (os.getenv("NVR_SCHEME") or "http").strip().lower()
+
 # user, password, URL e cliente(ticket) do 7LAN
 USUARIO_7LAN = os.getenv("LAN7_USER")
 SENHA_7LAN = os.getenv("LAN7_PASS")
