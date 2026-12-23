@@ -9,6 +9,8 @@ import json
 from collections import Counter
 from pathlib import Path
 
+from nvr_audit_engine.log import logger
+
 COLUNAS = [
     "escola", "ip", "firmware", "resultado", "dias_continuos", "gravacao_mais_antiga",
     "print_ok", "os_criada", "os_fechada", "motivo_falha", "tentativas", "duracao_s",
@@ -25,26 +27,43 @@ TOTAIS = {
 
 
 def firmware_por_ip(pasta_relatorios: Path) -> dict[str, str]:
-    """{ip: versão} do CSV mais recente de `python main.py firmware`."""
+    """{ip: versão} do CSV mais recente de `python main.py firmware`.
+
+    O firmware é informação extra: relatório ilegível ou sem as colunas vira {}.
+    """
     relatorios = sorted(pasta_relatorios.glob("firmware_nvrs_*.csv"))
     if not relatorios:
         return {}
-    with open(relatorios[-1], encoding="utf-8-sig", newline="") as arquivo:
-        return {
-            linha["ip"]: linha["versao_firmware"]
-            for linha in csv.DictReader(arquivo, delimiter=";")
-            if linha.get("versao_firmware")
-        }
+    try:
+        with open(relatorios[-1], encoding="utf-8-sig", newline="") as arquivo:
+            return {
+                linha["ip"]: linha["versao_firmware"]
+                for linha in csv.DictReader(arquivo, delimiter=";")
+                if linha.get("versao_firmware")
+            }
+    except (OSError, ValueError, KeyError, csv.Error) as exc:
+        logger.warning(
+            "[RESUMO] Relatório de firmware ignorado (%s): %s", relatorios[-1].name,
+            type(exc).__name__,
+        )
+        return {}
 
 
 def resumo_anterior(pasta_logs: Path, pasta_atual: Path) -> dict | None:
-    """resumo.json da execução mais recente antes da atual, se houver."""
+    """resumo.json legível da execução mais recente antes da atual, se houver."""
     anteriores = sorted(
         p for p in pasta_logs.glob("*/resumo.json") if p.parent.name < pasta_atual.name
     )
-    if not anteriores:
-        return None
-    return json.loads(anteriores[-1].read_text(encoding="utf-8"))
+    # Uma execução interrompida pode deixar o arquivo pela metade: usa o anterior a ele.
+    for arquivo in reversed(anteriores):
+        try:
+            resumo = json.loads(arquivo.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            resumo = None
+        if isinstance(resumo, dict):
+            return resumo
+        logger.warning("[RESUMO] Resumo anterior ilegível, ignorado: %s", arquivo)
+    return None
 
 
 def montar_resumo(

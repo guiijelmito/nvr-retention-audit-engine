@@ -122,11 +122,19 @@ O container não inclui dados locais nem segredos na imagem. Antes de executar, 
 
 - `.env` com credenciais dos NVRs, 7LAN e demais integrações;
 - `data/escolas.json` com o mapa, IPs e estado das unidades;
-- `credenciais.json` com a conta de serviço do Google Sheets, se a sincronização estiver habilitada.
+- `credenciais.json` com a conta de serviço do Google Sheets.
+
+O Compose não inicia sem `credenciais.json`. Se a sincronização com o Google Sheets não for usada, crie um arquivo vazio de credenciais; a auditoria roda normalmente e só o envio à planilha registra erro no log:
+
+```powershell
+Set-Content credenciais.json '{}'
+```
+
+Se uma execução antiga tiver criado uma **pasta** chamada `credenciais.json`, apague-a antes de criar o arquivo.
 
 O Python local procura `credenciais.json` na raiz do projeto. No Docker Compose, ele é montado em `/app/credenciais.json`. Se a chave estiver em outro local, configure `GOOGLE_APPLICATION_CREDENTIALS` com o caminho absoluto do arquivo.
 
-Crie as pastas `data`, `logs` e `Evidencias_NVR_escolas` se ainda não existirem. O Compose monta as credenciais como somente leitura e persiste o estado, os logs e as evidências no computador host.
+Crie as pastas `data`, `logs`, `relatorios_firmware` e `Evidencias_NVR_escolas` se ainda não existirem. O Compose monta as credenciais como somente leitura e persiste o estado, os logs, os relatórios de firmware e as evidências no computador host.
 
 ### Construir e executar
 
@@ -192,6 +200,8 @@ python main.py firmware --json firmware.json
 
 The CSV report is written to `relatorios_firmware/` (git-ignored). It falls back to Basic auth on older firmware, queries NVRs in parallel and groups the output by firmware version to target automations. Options: `--esquema https` (or `NVR_SCHEME`), `--porta`, `--inseguro` for self-signed certificates.
 
+`NVR_SCHEME` e endereços `https://host[:porta]` em `data/escolas.json` valem também para a auditoria e o print. Nesses dois não há equivalente a `--inseguro`: o certificado do NVR precisa ser confiável no computador.
+
 ---
 
 ## Project Structure
@@ -210,6 +220,7 @@ The CSV report is written to `relatorios_firmware/` (git-ignored). It falls back
 │   │   └── pipeline.py             # Orquestração: NVR → contagem → print → ticket → estado → planilha
 │   ├── nvr/
 │   │   ├── busca_gravacoes.py      # API CGI mediaFileFind (contrato de compatibilidade)
+│   │   ├── endereco.py             # URL do NVR (http/https, porta)
 │   │   ├── firmware.py             # Inventário via magicBox.cgi
 │   │   └── web/                    # Interface web do NVR via Playwright
 │   │       ├── captura.py          # Fluxo do print do calendário

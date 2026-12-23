@@ -101,6 +101,20 @@ class CalendarioExtjsTests(unittest.TestCase):
         self.assertTrue(selecionar_calendario_extjs(self.page, 2026, 10))
         self.assertEqual(self.page.locator("body").get_attribute("data-cliques").split("|"), ["2026", "Out", "OK"])
 
+    def test_navega_ate_um_ano_fora_da_janela_visivel(self):
+        self.page.evaluate("""() => {
+            const voltar = document.querySelector('.x-monthpicker-yearnav-prev');
+            voltar.style.cssText = 'display: inline-block; width: 10px; height: 10px';
+            voltar.addEventListener('click', () => {
+                document.querySelectorAll('.x-monthpicker-year a').forEach(a => {
+                    a.textContent = Number(a.textContent) - 10;
+                });
+            });
+        }""")
+
+        self.assertTrue(selecionar_calendario_extjs(self.page, 2019, 9))
+        self.assertEqual(self.page.locator("body").get_attribute("data-cliques").split("|"), ["2019", "Set", "OK"])
+
 
 if __name__ == "__main__":
     unittest.main()

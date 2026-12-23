@@ -114,9 +114,20 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(
             consultas[0][:2], ("http://192.0.2.20/cgi-bin/mediaFileFind.cgi", 1)
         )
-        capturar.assert_called_once_with("192.0.2.20", "Escola A", "2026", 10)
+        capturar.assert_called_once_with("192.0.2.20", "Escola A", 2026, 10)
         criar_ticket.assert_called_once_with("Escola A", str(self.evidencia))
         self.assertEqual(estado["Escola A"]["status"], "aprovada")
+
+    def test_esquema_https_do_env_ou_do_endereco_chega_na_cgi(self):
+        casos = {
+            "192.0.2.20": "https://192.0.2.20",
+            "http://192.0.2.20:8080": "http://192.0.2.20:8080",
+        }
+        for endereco, esperado in casos.items():
+            with self.subTest(endereco), patch.object(config, "NVR_SCHEME", "https"):
+                _, _, _, consultas, _, _ = self.executar({}, unidades={"Escola A": endereco})
+
+                self.assertEqual(consultas[0][0], f"{esperado}/cgi-bin/mediaFileFind.cgi")
 
     def test_tres_vazios_iniciais_resultam_em_verificar_no_local(self):
         linhas, capturar, criar_ticket, consultas, estado, _ = self.executar(
@@ -279,6 +290,15 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(criar_ticket.call_count, 2)
         self.assertEqual(estado["Escola A"]["status"], "aprovada")
 
+    def test_os_cancelada_pelo_operador_nao_e_repetida(self):
+        _, _, criar_ticket, _, estado, _ = self.executar(
+            {1: True, 2: False, 3: False, 4: False}, ticket=ResultadoTicket(cancelada=True)
+        )
+
+        criar_ticket.assert_called_once()
+        self.assertEqual(estado["Escola A"]["motivo_falha"], "OS cancelada pelo operador")
+        self.assertNotIn("status", estado["Escola A"])
+
     def test_duas_falhas_antes_de_salvar_nao_aprovam(self):
         falhou = ResultadoTicket(erro="Timeout no login")
         _, _, criar_ticket, _, estado, _ = self.executar(
@@ -336,17 +356,20 @@ class PipelineTests(unittest.TestCase):
         )
         self.assertEqual([linha["Escola"] for linha in linhas], ["Falhou"])
 
-    def test_resumo_anterior_corrompido_nao_derruba_a_execucao(self):
+    def test_resumo_anterior_corrompido_nao_impede_o_atual(self):
         logs = Path(self.tmp.name) / "logs"
         (logs / "2026-10-24_100000").mkdir(parents=True)
         (logs / "2026-10-24_100000" / "resumo.json").write_text('{"escolas": [', encoding="utf-8")
         pasta = logs / "2026-10-25_100000"
         pasta.mkdir()
 
-        with self.assertLogs(level="ERROR"):
+        with self.assertLogs(level="WARNING"):
             pipeline._gravar_resumo(
                 pasta, RegistroEscolas(self.arquivo_escolas, {}), {}, {}, {}
             )
+
+        for nome in ("resumo.csv", "resumo.json", "resumo.md"):
+            self.assertTrue((pasta / nome).exists(), nome)
 
     def test_grava_resumo_na_pasta_da_execucao(self):
         pasta = Path(self.tmp.name) / "logs" / "2026-10-25_100000"
@@ -470,6 +493,40 @@ class PipelineComCGISimuladaTests(unittest.TestCase):
         integracoes.capturar_print.assert_not_called()
         # Queda de conexão no meio da contagem: a segunda passada tenta de novo e falha também.
         self.assertEqual(session.close.call_count, 2)
+
+    @patch.object(pipeline.requests, "Session")
+    def test_erro_inesperado_em_um_nvr_nao_impede_as_outras_escolas(self, session_factory):
+        # requests levanta KeyError quando o desafio Digest do NVR vem sem nonce.
+        com_defeito, saudavel = Mock(spec=REQUESTS_SESSION), Mock(spec=REQUESTS_SESSION)
+        com_defeito.get.side_effect = KeyError("nonce")
+        saudavel.get.side_effect = [
+            FakeResponse("result=t\n"), FakeResponse("OK\n"),
+            *(search_responses("found=0\n") * 6),  # 3 dias vazios, cada um confirmado 2 vezes
+        ]
+        session_factory.side_effect = [com_defeito, saudavel]
+        integracoes = Integracoes(
+            capturar_print=Mock(), criar_ticket=Mock(), enviar_planilha=Mock()
+        )
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        registro = RegistroEscolas(Path(tmp.name) / "escolas.json", {})
+
+        with redirect_stdout(StringIO()), self.assertLogs("VerthAudit", "ERROR") as logs:
+            pipeline.auditar_retencao_nvr_com_cloud(
+                registro=registro,
+                escolas={"Escola A": "192.0.2.20", "Escola B": "192.0.2.21"},
+                integracoes=integracoes,
+            )
+
+        linhas = integracoes.enviar_planilha.call_args.args[0]
+        self.assertEqual(
+            [linha["Dias Contínuos Válidos"] for linha in linhas],
+            ["Verificação incompleta (erro inesperado)", "Verificar no local"],
+        )
+        self.assertEqual(registro.dados["Escola A"]["ultimo_resultado"], "incompleta")
+        self.assertEqual(registro.dados["Escola A"]["motivo_falha"], "KeyError")
+        self.assertIn("[ERRO INESPERADO] Escola A: KeyError", logs.output[0])
+        com_defeito.close.assert_called_once()
 
 
 if __name__ == "__main__":

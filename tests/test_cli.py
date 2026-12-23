@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from nvr_audit_engine import cli, devtools
+from nvr_audit_engine import cli, config, devtools
 from nvr_audit_engine.auditoria import pipeline
 from nvr_audit_engine.nvr import firmware
 
@@ -35,6 +35,16 @@ class CliTests(unittest.TestCase):
         auditar.assert_called_once_with(
             somente_pendentes=True, pasta_execucao=Path("logs/execucao")
         )
+
+    def test_auditar_sem_lista_de_escolas_falha_com_erro_claro(self):
+        ausente = Path("/nao/existe/escolas.json")
+        with (
+            patch.object(config, "ARQUIVO_ESCOLAS", ausente),
+            self.assertLogs("VerthAudit", "ERROR") as logs,
+        ):
+            self.assertEqual(cli.main([]), 2)
+
+        self.assertIn(f"Lista de escolas não encontrada em {ausente}", logs.output[0])
 
     def test_devtools_devolve_o_codigo_da_ferramenta(self):
         with patch.object(devtools, "main", return_value=130) as principal:

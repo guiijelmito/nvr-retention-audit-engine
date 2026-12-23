@@ -8,6 +8,7 @@ ao devtools e aos testes trocá-las sem alterar este módulo.
 
 import os
 import time
+import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -20,7 +21,7 @@ from nvr_audit_engine import config
 from nvr_audit_engine.auditoria import resumo as resumo_execucao
 from nvr_audit_engine.auditoria.retencao import SEM_DATA, contar_dias_continuos
 from nvr_audit_engine.log import logger
-from nvr_audit_engine.escolas import RegistroEscolas
+from nvr_audit_engine.escolas import ListaEscolasAusente, RegistroEscolas
 from nvr_audit_engine.integracoes.lan7 import ResultadoTicket, criar_ticket_7lan
 from nvr_audit_engine.integracoes.sheets import enviar_para_google_sheets
 from nvr_audit_engine.nvr.busca_gravacoes import (
@@ -29,6 +30,7 @@ from nvr_audit_engine.nvr.busca_gravacoes import (
     consultar_dia,
     verificar_api,
 )
+from nvr_audit_engine.nvr.endereco import montar_url_base
 from nvr_audit_engine.nvr.web.captura import capturar_print_nvr
 
 CANAL_AUDITADO = 1
@@ -38,7 +40,7 @@ CANAL_AUDITADO = 1
 class Integracoes:
     """Efeitos externos da auditoria; os padrões são os de produção."""
 
-    capturar_print: Callable[[str, str, str, int], str | None] = capturar_print_nvr
+    capturar_print: Callable[[str, str, int, int], str | None] = capturar_print_nvr
     criar_ticket: Callable[[str, str], ResultadoTicket] = criar_ticket_7lan
     enviar_planilha: Callable[[list[dict]], None] = enviar_para_google_sheets
 
@@ -69,13 +71,19 @@ def auditar_retencao_nvr_com_cloud(
 ):
     """Audita as escolas elegíveis e envia os resultados à planilha.
 
-    Sem argumentos usa data/escolas.json e as integrações de produção.
+    Sem argumentos usa data/escolas.json e as integrações de produção; se o
+    arquivo não existir, levanta ListaEscolasAusente em vez de auditar zero escolas.
     `escolas` restringe a execução a um subconjunto {nome: ip}.
     As escolas que falharam na última tentativa vêm primeiro; com
     `somente_pendentes`, só elas são auditadas. Com `pasta_execucao`, grava
     ali resumo.csv, resumo.json e resumo.md.
     """
     if registro is None:
+        if not config.ARQUIVO_ESCOLAS.exists():
+            raise ListaEscolasAusente(
+                f"Lista de escolas não encontrada em {config.ARQUIVO_ESCOLAS}. Crie o arquivo "
+                '({"Escola": "ip"}) ou mova para lá a lista usada antes na raiz do projeto.'
+            )
         registro = RegistroEscolas.carregar(config.ARQUIVO_ESCOLAS)
     if escolas is None:
         escolas = registro.unidades_com_ip()
@@ -166,7 +174,7 @@ def _gravar_resumo(
     resultados: dict[str, ResultadoEscola],
     offline: dict[str, int],
 ) -> None:
-    # Um resumo.json anterior pela metade ou CSV de firmware sem coluna ip não derruba a execução.
+    # O resumo é o último passo: falhar aqui não derruba a execução.
     try:
         firmwares = resumo_execucao.firmware_por_ip(config.BASE_DIR / "relatorios_firmware")
         linhas = []
@@ -200,7 +208,26 @@ def _auditar_cronometrado(
     registro: RegistroEscolas, integracoes: Integracoes, nome_escola: str, nvr_ip: str
 ) -> ResultadoEscola:
     inicio = time.monotonic()
-    resultado = _auditar_escola(registro, integracoes, nome_escola, nvr_ip)
+    try:
+        resultado = _auditar_escola(registro, integracoes, nome_escola, nvr_ip)
+    except Exception as exc:
+        # Um NVR com resposta fora do padrão (ex.: desafio Digest sem nonce) não pode
+        # impedir as outras escolas. Só tipo e local: a mensagem pode trazer a URL com token.
+        origem = traceback.extract_tb(exc.__traceback__)[-1]
+        logger.error(
+            "[ERRO INESPERADO] %s: %s em %s:%s; auditoria marcada como incompleta.",
+            nome_escola,
+            type(exc).__name__,
+            os.path.basename(origem.filename),
+            origem.lineno,
+        )
+        linha = {
+            "Escola": nome_escola,
+            "IP do NVR": nvr_ip,
+            "Dias Contínuos Válidos": "Verificação incompleta (erro inesperado)",
+            "Gravação mais antiga": SEM_DATA,
+        }
+        resultado = ResultadoEscola(linha, "incompleta", type(exc).__name__)
     resultado.duracao_s = round(time.monotonic() - inicio)
     return resultado
 
@@ -213,27 +240,26 @@ def _auditar_escola(
 ) -> ResultadoEscola:
     """Conectividade -> contagem -> evidência/OS de uma escola."""
     logger.info("[UNIDADE] Processando unidade: %s - Endereço IP: (%s)", nome_escola, nvr_ip)
-    url_base = f"http://{nvr_ip}/cgi-bin/mediaFileFind.cgi"
+    url_base = f"{montar_url_base(nvr_ip, config.NVR_SCHEME)}/cgi-bin/mediaFileFind.cgi"
     sessao = requests.Session()
     sessao.auth = HTTPDigestAuth(config.USUARIO, config.SENHA)
     falha = FalhaCGI()
 
-    if not verificar_api(sessao, url_base, nome_escola, falha=falha):
-        logger.warning(
-            "[ALERTA] %s: API do NVR indisponível (%s); resultado marcado como inconclusivo.",
-            nome_escola,
-            falha.motivo,
-        )
-        sessao.close()
-        linha = {
-            "Escola": nome_escola,
-            "IP do NVR": nvr_ip,
-            "Dias Contínuos Válidos": "Verificação incompleta (API indisponível)",
-            "Gravação mais antiga": SEM_DATA,
-        }
-        return _falha_de_comunicacao(linha, falha.motivo)
-
     try:
+        if not verificar_api(sessao, url_base, nome_escola, falha=falha):
+            logger.warning(
+                "[ALERTA] %s: API do NVR indisponível (%s); resultado marcado como inconclusivo.",
+                nome_escola,
+                falha.motivo,
+            )
+            linha = {
+                "Escola": nome_escola,
+                "IP do NVR": nvr_ip,
+                "Dias Contínuos Válidos": "Verificação incompleta (API indisponível)",
+                "Gravação mais antiga": SEM_DATA,
+            }
+            return _falha_de_comunicacao(linha, falha.motivo)
+
         retencao = contar_dias_continuos(
             lambda data_str: consultar_dia(
                 sessao, url_base, CANAL_AUDITADO, data_str, nome_escola, falha=falha
@@ -318,19 +344,18 @@ def _gerar_evidencia_e_aprovar(
     falha_print, falha_os ou falha_estado.
     """
     dt_fim = datetime.strptime(data_fim_hd, "%d/%m/%Y")
-    ano_str = dt_fim.strftime("%Y")
-    mes_num = dt_fim.month
+    ano, mes_num = dt_fim.year, dt_fim.month
     logger.info(
         "[EVIDÊNCIA] Gerando print do calendário para %s (Mês %s/%s)...",
         nome_escola,
         mes_num,
-        ano_str,
+        ano,
     )
-    caminho_evidencia = integracoes.capturar_print(nvr_ip, nome_escola, ano_str, mes_num)
+    caminho_evidencia = integracoes.capturar_print(nvr_ip, nome_escola, ano, mes_num)
     if not caminho_evidencia or not os.path.isfile(caminho_evidencia):
         # Tela que demorou a carregar costuma passar na segunda; o print não cria nada fora.
         logger.warning("[EVIDÊNCIA] %s: print não capturado; nova tentativa.", nome_escola)
-        caminho_evidencia = integracoes.capturar_print(nvr_ip, nome_escola, ano_str, mes_num)
+        caminho_evidencia = integracoes.capturar_print(nvr_ip, nome_escola, ano, mes_num)
     if not caminho_evidencia or not os.path.isfile(caminho_evidencia):
         logger.warning(
             "[ESTADO] %s não aprovada: evidência não foi capturada.",
@@ -339,7 +364,7 @@ def _gerar_evidencia_e_aprovar(
         return "falha_print", "print não capturado", False, None
 
     resultado = integracoes.criar_ticket(nome_escola, caminho_evidencia)
-    if not resultado.concluida and not resultado.salvar_clicado:
+    if not (resultado.concluida or resultado.salvar_clicado or resultado.cancelada):
         # Nada foi gravado no 7LAN antes do clique em salvar: repetir não duplica a OS.
         logger.warning("[TICKET] %s: falha antes de salvar a OS; nova tentativa.", nome_escola)
         resultado = integracoes.criar_ticket(nome_escola, caminho_evidencia)
@@ -347,6 +372,7 @@ def _gerar_evidencia_e_aprovar(
         situacao = (
             "OS criada mas não concluída (verificar e fechar no 7LAN)"
             if resultado.criada or resultado.salvar_clicado
+            else "OS cancelada pelo operador" if resultado.cancelada
             else "OS não foi criada"
         )
         logger.warning(

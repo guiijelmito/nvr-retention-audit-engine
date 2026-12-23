@@ -27,13 +27,13 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import requests
 from requests.auth import HTTPBasicAuth, HTTPDigestAuth
 
-from nvr_audit_engine.config import ARQUIVO_ESCOLAS, BASE_DIR
+from nvr_audit_engine.config import ARQUIVO_ESCOLAS, BASE_DIR, NVR_SCHEME
 from nvr_audit_engine.escolas import RegistroEscolas
+from nvr_audit_engine.nvr.endereco import montar_url_base
 
 logger = logging.getLogger("VerthFirmware")
 
@@ -81,20 +81,6 @@ def parse_chave_valor(texto: str) -> dict:
             chave, valor = linha.split("=", 1)
             dados[chave.strip()] = valor.strip()
     return dados
-
-
-def montar_url_base(endereco: str, esquema: str = "http", porta: int | None = None) -> str:
-    """Aceita 'ip', 'ip:porta' ou 'https://host[:porta]' e devolve 'esquema://host[:porta]'."""
-    endereco = endereco.strip()
-    if "://" in endereco:
-        partes = urlsplit(endereco)
-        esquema = partes.scheme
-    else:
-        partes = urlsplit(f"//{endereco}")
-    if not partes.hostname:
-        raise ValueError(f"Endereço inválido: {endereco!r}")
-    porta_final = partes.port or porta
-    return f"{esquema}://{partes.hostname}" + (f":{porta_final}" if porta_final else "")
 
 
 def separar_versao_build(versao_bruta: str) -> tuple[str, str]:
@@ -267,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--saida", type=Path, help="Caminho do CSV. Padrão: relatorios_firmware/firmware_nvrs_<data>.csv")
     parser.add_argument("--json", type=Path, dest="saida_json", help="Também salva o resultado completo em JSON")
     parser.add_argument("--timeout", type=float, default=8.0, help="Timeout por requisição em segundos (padrão 8)")
-    parser.add_argument("--esquema", choices=("http", "https"), default=os.getenv("NVR_SCHEME", "http"),
+    parser.add_argument("--esquema", choices=("http", "https"), default=NVR_SCHEME,
                         help="Protocolo dos NVRs; padrão http (ou NVR_SCHEME no .env)")
     parser.add_argument("--porta", type=int, help="Porta aplicada aos endereços que não informam porta")
     parser.add_argument("--inseguro", action="store_true",

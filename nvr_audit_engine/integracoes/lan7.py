@@ -4,6 +4,7 @@ import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
 
@@ -20,6 +21,15 @@ from nvr_audit_engine.config import (
 from nvr_audit_engine.evidencias import nome_seguro
 from nvr_audit_engine.log import logger, pasta_execucao
 
+# Confirmação do "Salvar e fechar ticket": prazo total e silêncio exigido após a última gravação.
+PRAZO_GRAVACAO_MS = 30000
+SILENCIO_GRAVACAO_MS = 1500
+INTERVALO_GRAVACAO_MS = 250
+
+
+class GravacaoNaoConfirmada(Exception):
+    """O 7LAN não confirmou, por HTTP, que gravou o que foi enviado."""
+
 
 @dataclass
 class ResultadoTicket:
@@ -29,11 +39,85 @@ class ResultadoTicket:
     criada: bool = False
     anexada: bool = False
     fechada: bool = False
+    cancelada: bool = False  # o operador recusou criar a OS (devtools)
     erro: str | None = None
 
     @property
     def concluida(self) -> bool:
         return self.criada and self.anexada and self.fechada
+
+
+def _mesmo_site(url_a: str, url_b: str) -> bool:
+    """Mesmo host ou subdomínios irmãos (app.exemplo.com e api.exemplo.com)."""
+    host_a, host_b = urlsplit(url_a).hostname or "", urlsplit(url_b).hostname or ""
+    if host_a == host_b:
+        return True
+    pai = host_b.partition(".")[2]
+    return "." in pai and (host_a == pai or host_a.endswith(f".{pai}"))
+
+
+def _clicar_e_confirmar_gravacao(page, seletor: str) -> None:
+    """Clica e só retorna depois que o 7LAN responde com sucesso às gravações.
+
+    Acompanha as requisições de escrita (tudo que não é GET/HEAD/OPTIONS) ao site
+    do 7LAN iniciadas a partir do clique. Sem nenhuma, com erro HTTP, queda ou prazo
+    esgotado, levanta GravacaoNaoConfirmada: fechar o navegador antes da resposta
+    aborta a gravação e deixa a OS aberta.
+    """
+    url_pagina = page.url
+    pendentes = []
+    problemas = []
+    houve_escrita = False
+    silencio_ms = 0
+
+    def ao_iniciar(requisicao):
+        nonlocal houve_escrita, silencio_ms
+        if requisicao.method in {"GET", "HEAD", "OPTIONS"}:
+            return
+        if _mesmo_site(requisicao.url, url_pagina):
+            houve_escrita = True
+            silencio_ms = 0
+            pendentes.append(requisicao)
+
+    def encerrar(requisicao, problema: str | None):
+        nonlocal silencio_ms
+        if requisicao not in pendentes:
+            return
+        pendentes.remove(requisicao)
+        silencio_ms = 0
+        if problema:
+            problemas.append(f"{requisicao.method} {urlsplit(requisicao.url).path}: {problema}")
+
+    def ao_responder(resposta):
+        erro = f"HTTP {resposta.status}" if resposta.status >= 400 else None
+        encerrar(resposta.request, erro)
+
+    def ao_falhar(requisicao):
+        encerrar(requisicao, "requisição interrompida")
+
+    ouvintes = {"request": ao_iniciar, "response": ao_responder, "requestfailed": ao_falhar}
+    for evento, ouvinte in ouvintes.items():
+        page.on(evento, ouvinte)
+    try:
+        page.click(seletor)
+        for _ in range(PRAZO_GRAVACAO_MS // INTERVALO_GRAVACAO_MS):
+            page.wait_for_timeout(INTERVALO_GRAVACAO_MS)
+            silencio_ms += INTERVALO_GRAVACAO_MS
+            # O silêncio cobre gravações em cadeia (apontamento e depois fechamento).
+            if houve_escrita and not pendentes and silencio_ms >= SILENCIO_GRAVACAO_MS:
+                break
+        else:
+            problemas.append(
+                "sem resposta no prazo" if houve_escrita else "nenhuma gravação foi enviada"
+            )
+    finally:
+        for evento, ouvinte in ouvintes.items():
+            page.remove_listener(evento, ouvinte)
+
+    if problemas:
+        raise GravacaoNaoConfirmada(
+            "O 7LAN não confirmou o fechamento da OS: " + "; ".join(problemas)
+        )
 
 
 def criar_ticket_7lan(
@@ -156,6 +240,7 @@ def criar_ticket_7lan(
             botao_salvar_ticket = page.locator("button.ant-btn-primary.buttons-open-new-ticket")
             if confirmar is not None and not confirmar(f"Criar/salvar o ticket de {nome_escola}?"):
                 logger.warning("[DEVTOOLS] Criação do ticket cancelada pelo operador.")
+                resultado.cancelada = True
                 return resultado
             resultado.salvar_clicado = True
             botao_salvar_ticket.click()
@@ -242,7 +327,7 @@ def criar_ticket_7lan(
                     "[DEVTOOLS] Fechamento cancelado pelo operador; o ticket permanece aberto."
                 )
                 return resultado
-            page.click("button:has-text('Salvar e fechar ticket')")
+            _clicar_e_confirmar_gravacao(page, "button:has-text('Salvar e fechar ticket')")
             resultado.fechada = True
 
             logger.info(f"\n[SUCESSO] OS aberta e concluída para a unidade: {nome_escola}!")

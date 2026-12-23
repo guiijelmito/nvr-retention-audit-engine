@@ -11,9 +11,10 @@ from datetime import datetime
 from playwright.sync_api import sync_playwright
 
 from nvr_audit_engine.config import PASTA_EVIDENCIAS as pasta_destino
-from nvr_audit_engine.config import HEADLESS, SENHA, USUARIO
+from nvr_audit_engine.config import HEADLESS, NVR_SCHEME, SENHA, USUARIO
 from nvr_audit_engine.evidencias import caminho_evidencia
 from nvr_audit_engine.log import logger
+from nvr_audit_engine.nvr.endereco import montar_url_base
 from nvr_audit_engine.nvr.web.calendario import (
     candidatos_botao_calendario_extjs,
     candidatos_seletor_calendario,
@@ -72,8 +73,9 @@ def capturar_print_nvr(
         browser = playwright.chromium.launch(headless=headless, slow_mo=slow_mo_ms)
         page = browser.new_page()
 
-        logger.info("[PLAYWRIGHT] Acessando http://%s...", ip_nvr)
-        page.goto(f"http://{ip_nvr}", timeout=60000)
+        url_nvr = montar_url_base(ip_nvr, NVR_SCHEME)
+        logger.info("[PLAYWRIGHT] Acessando %s...", url_nvr)
+        page.goto(url_nvr, timeout=60000)
 
         try:
             page.wait_for_selector(
