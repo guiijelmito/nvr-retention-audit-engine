@@ -11,7 +11,8 @@ import sys
 from pathlib import Path
 
 from nvr_audit_engine import config
-from nvr_audit_engine.log import configurar_logging
+from nvr_audit_engine.escolas import ListaEscolasAusente
+from nvr_audit_engine.log import configurar_logging, logger
 
 COMANDOS = {
     "auditar": "auditoria completa: NVR, print, ticket 7LAN, estado e planilha (padrão);"
@@ -55,7 +56,11 @@ def main(argv: list[str] | None = None) -> int:
 
     from nvr_audit_engine.auditoria.pipeline import auditar_retencao_nvr_com_cloud
 
-    auditar_retencao_nvr_com_cloud(
-        somente_pendentes=somente_pendentes, pasta_execucao=pasta_execucao
-    )
+    try:
+        auditar_retencao_nvr_com_cloud(
+            somente_pendentes=somente_pendentes, pasta_execucao=pasta_execucao
+        )
+    except ListaEscolasAusente as exc:
+        logger.error("[CONFIG] %s", exc)
+        return 2
     return 0

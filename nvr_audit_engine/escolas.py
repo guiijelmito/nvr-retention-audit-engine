@@ -17,6 +17,10 @@ INTERVALO_AUDITORIA_DIAS = 15
 LIMITE_OFFLINE_PERSISTENTE = 2
 
 
+class ListaEscolasAusente(FileNotFoundError):
+    """A auditoria foi iniciada sem o arquivo com a lista de escolas."""
+
+
 class RegistroEscolas:
     """Mapa de escolas lido de um JSON, com a regra de agenda e a aprovação."""
 

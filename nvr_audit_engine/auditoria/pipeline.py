@@ -21,7 +21,7 @@ from nvr_audit_engine import config
 from nvr_audit_engine.auditoria import resumo as resumo_execucao
 from nvr_audit_engine.auditoria.retencao import SEM_DATA, contar_dias_continuos
 from nvr_audit_engine.log import logger
-from nvr_audit_engine.escolas import RegistroEscolas
+from nvr_audit_engine.escolas import ListaEscolasAusente, RegistroEscolas
 from nvr_audit_engine.integracoes.lan7 import ResultadoTicket, criar_ticket_7lan
 from nvr_audit_engine.integracoes.sheets import enviar_para_google_sheets
 from nvr_audit_engine.nvr.busca_gravacoes import (
@@ -70,13 +70,19 @@ def auditar_retencao_nvr_com_cloud(
 ):
     """Audita as escolas elegíveis e envia os resultados à planilha.
 
-    Sem argumentos usa data/escolas.json e as integrações de produção.
+    Sem argumentos usa data/escolas.json e as integrações de produção; se o
+    arquivo não existir, levanta ListaEscolasAusente em vez de auditar zero escolas.
     `escolas` restringe a execução a um subconjunto {nome: ip}.
     As escolas que falharam na última tentativa vêm primeiro; com
     `somente_pendentes`, só elas são auditadas. Com `pasta_execucao`, grava
     ali resumo.csv, resumo.json e resumo.md.
     """
     if registro is None:
+        if not config.ARQUIVO_ESCOLAS.exists():
+            raise ListaEscolasAusente(
+                f"Lista de escolas não encontrada em {config.ARQUIVO_ESCOLAS}. Crie o arquivo "
+                '({"Escola": "ip"}) ou mova para lá a lista usada antes na raiz do projeto.'
+            )
         registro = RegistroEscolas.carregar(config.ARQUIVO_ESCOLAS)
     if escolas is None:
         escolas = registro.unidades_com_ip()
