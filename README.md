@@ -122,7 +122,15 @@ O container não inclui dados locais nem segredos na imagem. Antes de executar, 
 
 - `.env` com credenciais dos NVRs, 7LAN e demais integrações;
 - `data/escolas.json` com o mapa, IPs e estado das unidades;
-- `credenciais.json` com a conta de serviço do Google Sheets, se a sincronização estiver habilitada.
+- `credenciais.json` com a conta de serviço do Google Sheets.
+
+O Compose não inicia sem `credenciais.json`. Se a sincronização com o Google Sheets não for usada, crie um arquivo vazio de credenciais; a auditoria roda normalmente e só o envio à planilha registra erro no log:
+
+```powershell
+Set-Content credenciais.json '{}'
+```
+
+Se uma execução antiga tiver criado uma **pasta** chamada `credenciais.json`, apague-a antes de criar o arquivo.
 
 O Python local procura `credenciais.json` na raiz do projeto. No Docker Compose, ele é montado em `/app/credenciais.json`. Se a chave estiver em outro local, configure `GOOGLE_APPLICATION_CREDENTIALS` com o caminho absoluto do arquivo.
 
